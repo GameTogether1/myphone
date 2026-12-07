@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>一块NDS · 经典掌机游戏典藏库</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/styles.css" />
+</head>
+<body>
+  <div class="bg-grid" aria-hidden="true"></div>
+
+  <!-- Top Navigation -->
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="#" class="brand" id="brandHome">
+        <span class="brand-icon" aria-hidden="true">
+          <span class="ds-screen ds-top"></span>
+          <span class="ds-screen ds-bottom"></span>
+        </span>
+        <span class="brand-text">
+          <strong id="brandTitle">一块NDS</strong>
+          <small>掌机典藏库</small>
+        </span>
+      </a>
+
+      <nav class="main-nav" aria-label="平台分类">
+        <a href="#3ds" class="nav-link" data-platform="3ds">3DS</a>
+        <a href="#nds" class="nav-link active" data-platform="nds">NDS</a>
+        <a href="#psp" class="nav-link" data-platform="psp">PSP</a>
+        <a href="#psv" class="nav-link" data-platform="psv">PSV</a>
+        <a href="#wii" class="nav-link" data-platform="wiiu">WII</a>
+      </nav>
+
+      <div class="topbar-actions">
+        <button class="btn-ghost" id="randomGameBtn" title="随机抽取一款 NDS 游戏">
+          <span class="icon">🎲</span>
+          <span class="btn-label">随机抽卡</span>
+        </button>
+        <div id="authSection" class="gt-auth-section">
+          <button type="button" class="gt-login-btn" id="gtLoginBtn">
+            <span class="gt-login-icon">👤</span>
+            <span>登录 / 会员</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Hero Section -->
+  <section class="hero">
+    <div class="container hero-inner">
+      <div class="hero-copy">
+        <div class="hero-badge">
+          <span class="pulse-dot"></span>
+          <span id="heroBadgeText">NINTENDO DS · DUAL SCREEN ARCHIVE</span>
+        </div>
+        <h1 id="heroTitle">NDS 全量游戏典藏库</h1>
+        <p class="hero-subtitle" id="heroSubtitle">
+          完整收录海量经典 NDS 游戏，包含高清封面、详尽汉化与版本介绍，点击即可扫码获取夸克网盘资源。
+        </p>
+      </div>
+
+      <div class="hero-stats" id="heroStats">
+        <div class="stat-card">
+          <span class="stat-value" id="statTotal">--</span>
+          <span class="stat-label">收录游戏</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Filter & Search Toolbar -->
+  <section class="toolbar-wrap">
+    <div class="container">
+      <div class="toolbar">
+        <div class="search-box">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8"></circle>
+            <path d="m21 21-4.35-4.35"></path>
+          </svg>
+          <input
+            type="search"
+            id="searchInput"
+            placeholder="搜索游戏名、英文名、汉化组（如：宝可梦、逆转裁判、ACG）..."
+            autocomplete="off"
+          />
+          <kbd class="kbd-hint">/</kbd>
+        </div>
+
+        <div class="filter-chips" role="tablist" aria-label="游戏筛选">
+          <button class="chip active" data-filter="all">全部游戏</button>
+          <button class="chip" data-filter="hot" id="hotFilterChip">🔥 NDS热门游戏</button>
+          <button class="chip" data-filter="cn">🇨🇳 中文 / 汉化</button>
+          <button class="chip" data-filter="quark">☁️ 含夸克资源</button>
+        </div>
+
+        <div class="toolbar-right">
+          <select id="sortSelect" class="sort-select" aria-label="排序方式">
+            <option value="default">默认排序（最新收录）</option>
+            <option value="title-asc">名称 A → Z</option>
+            <option value="hot-first">热门游戏优先</option>
+            <option value="size-desc">体积从大到小</option>
+            <option value="size-asc">体积从小到大</option>
+          </select>
+
+          <div class="view-toggle" role="group" aria-label="视图切换">
+            <button class="view-btn active" data-view="grid" title="网格视图">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                <path d="M3 3h8v8H3V3zm10 0h8v8h-8V3zM3 13h8v8H3v-8zm10 0h8v8h-8v-8z"/>
+              </svg>
+            </button>
+            <button class="view-btn" data-view="list" title="列表视图">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                <path d="M3 5h18v2H3V5zm0 6h18v2H3v-2zm0 6h18v2H3v-2z"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="result-meta">
+        <span id="resultCount">正在加载游戏数据...</span>
+        <span id="activeFilterHint" class="filter-hint"></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Catalog -->
+  <main class="container main-content">
+    <div id="gamesContainer" class="games-grid"></div>
+
+    <div id="emptyState" class="empty-state hidden">
+      <div class="empty-icon">🎮</div>
+      <h3>没有找到匹配的 NDS 游戏</h3>
+      <p>试试更换关键词，或清除当前筛选条件。</p>
+      <button class="btn-ghost" id="resetFiltersBtn">重置筛选</button>
+    </div>
+
+    <!-- Pagination -->
+    <nav class="pagination" id="pagination" aria-label="分页导航"></nav>
+  </main>
+
+  <!-- Game Detail Modal (Fixed Width & Height, Scrollable Description) -->
+  <div class="modal-backdrop hidden" id="detailModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-dialog">
+      <button class="modal-close" id="modalCloseBtn" aria-label="关闭详情">✕</button>
+      <div class="modal-body">
+        <div class="modal-left">
+          <div class="modal-cover-wrap">
+            <img id="modalCover" src="" alt="" referrerpolicy="no-referrer" />
+            <span id="modalHotBadge" class="hot-badge hidden">🔥 NDS热门游戏</span>
+          </div>
+
+          <!-- Quark Drive QR Only -->
+          <div class="quark-panel" id="modalQuarkPanel">
+            <div class="quark-panel-head">
+              <span class="quark-brand">
+                <span class="quark-dot"></span>
+                夸克网盘扫码获取
+              </span>
+            </div>
+
+            <div class="quark-qr-wrap hidden" id="modalQrWrap">
+              <canvas id="modalQrCanvas" width="148" height="148"></canvas>
+              <span>请使用手机夸克 App 扫码转存</span>
+            </div>
+
+            <div class="quark-qr-locked" id="modalQrLocked">
+              <div class="qr-lock-icon">🔒</div>
+              <p class="qr-lock-tip" id="modalQrLockTip">登录后即可获取夸克网盘二维码</p>
+              <button type="button" class="qr-unlock-btn" id="modalUnlockQrBtn">获取夸克二维码</button>
+            </div>
+          </div>
+
+          <div class="modal-source-meta">
+            <span id="modalDate"></span>
+            <span id="modalSize" class="modal-size-badge"></span>
+          </div>
+        </div>
+
+        <div class="modal-right">
+          <div class="modal-right-header">
+            <div class="modal-tags" id="modalTags"></div>
+            <h2 id="modalTitle" class="modal-title"></h2>
+          </div>
+          <div id="modalDescription" class="modal-description"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Standalone QR Code Popup Modal (triggered from card button) -->
+  <div class="modal-backdrop hidden" id="qrPopupModal" role="dialog" aria-modal="true" aria-labelledby="qrPopupTitle">
+    <div class="qr-popup-dialog">
+      <button class="modal-close" id="qrPopupCloseBtn" aria-label="关闭二维码">✕</button>
+      <div class="qr-popup-head">
+        <span class="quark-brand">
+          <span class="quark-dot"></span>
+          夸克网盘资源
+        </span>
+      </div>
+      <h3 id="qrPopupTitle" class="qr-popup-title"></h3>
+      <div class="qr-popup-canvas-wrap">
+        <canvas id="qrPopupCanvas" width="200" height="200"></canvas>
+      </div>
+      <p class="qr-popup-tip">打开手机夸克 App 扫一扫，即可转存游戏资源</p>
+    </div>
+  </div>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>一块NDS · 经典掌机游戏典藏库</span>
+      <span>支持手机夸克 App 扫码转存</span>
+    </div>
+  </footer>
+
+  <!-- 登录 / 注册弹窗 -->
+  <div class="gt-overlay hidden" id="gtAuthOverlay" role="dialog" aria-modal="true" aria-label="账号登录与注册">
+    <div class="gt-dialog gt-auth-dialog" id="gtAuthDialog">
+      <button type="button" class="gt-close" id="gtAuthClose" aria-label="关闭">✕</button>
+      <div class="gt-dialog-head">
+        <div class="gt-dialog-badge">🎮</div>
+        <h2 class="gt-dialog-title">一块游戏 · 会员中心</h2>
+        <p class="gt-dialog-sub">全站通用账号，一次开通终身无限下载</p>
+      </div>
+      <div class="gt-tabs">
+        <button type="button" class="gt-tab active" id="gtTabLogin">登录</button>
+        <button type="button" class="gt-tab" id="gtTabRegister">注册</button>
+      </div>
+
+      <form id="gtLoginForm" class="gt-form">
+        <div class="gt-field">
+          <input type="email" id="gtLoginEmail" name="email" autocomplete="username" placeholder="请输入电子邮箱" class="gt-input" required />
+        </div>
+        <div class="gt-field gt-pwd-field">
+          <input type="password" id="gtLoginPassword" name="password" autocomplete="current-password" placeholder="请输入密码" class="gt-input" required />
+          <button type="button" class="gt-toggle-pwd" data-target="gtLoginPassword" aria-label="切换密码可见">👁️</button>
+        </div>
+        <div class="gt-form-row-end">
+          <a href="#" id="gtForgotLink" class="gt-link">忘记密码？</a>
+        </div>
+        <button type="submit" class="gt-btn-primary" id="gtLoginSubmit">立即登录</button>
+        <p class="gt-switch-tip">还没有账号？<button type="button" class="gt-link-btn" id="gtSwitchToRegister">立即注册</button></p>
+      </form>
+
+      <form id="gtRegisterForm" class="gt-form hidden">
+        <div class="gt-field">
+          <input type="email" id="gtRegEmail" name="email" autocomplete="email" placeholder="请输入电子邮箱" class="gt-input" required />
+        </div>
+        <div class="gt-field gt-pwd-field">
+          <input type="password" id="gtRegPassword" name="new-password" autocomplete="new-password" minlength="6" placeholder="请输入密码（至少 6 位）" class="gt-input" required />
+          <button type="button" class="gt-toggle-pwd" data-target="gtRegPassword" aria-label="切换密码可见">👁️</button>
+        </div>
+        <div id="gtRegPwdStrength" class="gt-strength hidden">密码强度：<span id="gtRegStrengthText"></span></div>
+        <div class="gt-field">
+          <input type="password" id="gtRegConfirm" name="confirm-password" autocomplete="new-password" minlength="6" placeholder="请再次确认密码" class="gt-input" required />
+        </div>
+        <button type="submit" class="gt-btn-primary gt-btn-reg" id="gtRegSubmit">立即注册</button>
+        <p class="gt-switch-tip">已有账号？<button type="button" class="gt-link-btn" id="gtSwitchToLogin">立即登录</button></p>
+      </form>
+    </div>
+  </div>
+
+  <!-- 忘记密码弹窗（邮箱验证码自助重置 + 微信兜底） -->
+  <div class="gt-overlay hidden" id="gtForgotOverlay" role="dialog" aria-modal="true" aria-label="找回密码">
+    <div class="gt-dialog">
+      <button type="button" class="gt-close" id="gtForgotClose" aria-label="关闭">✕</button>
+      <div class="gt-dialog-head">
+        <div class="gt-dialog-badge">🔐</div>
+        <h2 class="gt-dialog-title">找回密码</h2>
+        <p class="gt-dialog-sub">输入注册邮箱获取验证码，直接在当前页面重置密码</p>
+      </div>
+
+      <form id="gtForgotStep1" class="gt-form">
+        <input type="email" id="gtForgotEmail" class="gt-input" placeholder="请输入注册时的电子邮箱" required />
+        <button type="submit" class="gt-btn-primary" id="gtForgotSendBtn">发送验证码</button>
+      </form>
+
+      <form id="gtForgotStep2" class="gt-form hidden">
+        <div class="gt-forgot-meta">
+          <span>已发送至：<strong id="gtForgotEmailDisplay"></strong></span>
+          <button type="button" class="gt-link-btn" id="gtForgotResendBtn">重新发送</button>
+        </div>
+        <input type="text" id="gtForgotCode" inputmode="numeric" autocomplete="one-time-code" class="gt-input gt-input-mono" placeholder="请输入邮件中的验证码" required />
+        <input type="password" id="gtForgotNewPwd" minlength="6" class="gt-input" placeholder="设置新密码（至少 6 位）" required />
+        <input type="password" id="gtForgotConfirmPwd" minlength="6" class="gt-input" placeholder="确认新密码" required />
+        <button type="submit" class="gt-btn-success" id="gtForgotVerifyBtn">验证并修改密码</button>
+        <button type="button" class="gt-btn-text" id="gtForgotBackBtn">更换邮箱</button>
+      </form>
+
+      <div class="gt-wechat-card">
+        <span class="gt-wechat-label">收不到邮件？联系管理员微信协助</span>
+        <div class="gt-wechat-row">
+          <span class="gt-wechat-id">GameTogether1</span>
+          <button type="button" class="gt-copy-btn" id="gtCopyWechatBtn">复制</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 修改密码弹窗 -->
+  <div class="gt-overlay hidden" id="gtChangePwdOverlay" role="dialog" aria-modal="true" aria-label="修改密码">
+    <div class="gt-dialog">
+      <button type="button" class="gt-close" id="gtChangePwdClose" aria-label="关闭">✕</button>
+      <div class="gt-dialog-head">
+        <div class="gt-dialog-badge">🔑</div>
+        <h2 class="gt-dialog-title">修改密码</h2>
+        <p class="gt-dialog-sub">请设置您的新登录密码（至少 6 位）</p>
+      </div>
+      <form id="gtChangePwdForm" class="gt-form">
+        <input type="password" id="gtNewPassword" minlength="6" class="gt-input" placeholder="新密码（至少 6 位）" required />
+        <div id="gtChangePwdStrength" class="gt-strength hidden">密码强度：<span id="gtChangeStrengthText"></span></div>
+        <input type="password" id="gtConfirmNewPassword" minlength="6" class="gt-input" placeholder="确认新密码" required />
+        <button type="submit" class="gt-btn-primary" id="gtChangePwdSubmit">确认修改</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 今日免费额度用完 / 会员提示弹窗 -->
+  <div class="gt-overlay hidden" id="gtMemberOverlay" role="dialog" aria-modal="true" aria-label="会员提示">
+    <div class="gt-dialog gt-center-dialog">
+      <button type="button" class="gt-close" id="gtMemberClose" aria-label="关闭">✕</button>
+      <div class="gt-dialog-badge gt-badge-gold">👑</div>
+      <h2 class="gt-dialog-title">今日免费次数已用完</h2>
+      <p class="gt-dialog-sub">非会员每天可免费获取 1 款游戏资源<br />（当日已获取的游戏可重复查看）</p>
+      <div class="gt-stack-actions">
+        <button type="button" class="gt-btn-vip" id="gtGotoVipBtn">👑 开通终身会员</button>
+        <button type="button" class="gt-btn-text" id="gtCancelMemberBtn">暂不开通</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 开通会员 / 微信支付弹窗 -->
+  <div class="gt-overlay hidden" id="gtVipOverlay" role="dialog" aria-modal="true" aria-label="开通会员">
+    <div class="gt-dialog gt-vip-dialog">
+      <button type="button" class="gt-close" id="gtVipClose" aria-label="关闭">✕</button>
+      <div class="gt-vip-layout">
+        <div class="gt-vip-left">
+          <h2 class="gt-vip-title">开通终身会员</h2>
+          <p class="gt-vip-desc">打赏一次，终身免费！</p>
+          <p class="gt-vip-desc">全站 6 大板块资源，无限扫码下载！</p>
+          <div class="gt-vip-tip-box">
+            <strong>微信扫码支付</strong>
+            <span>支付完成后点击下方「我已支付」，输入 32 位微信支付订单号即可秒开会员。</span>
+          </div>
+          <button type="button" class="gt-btn-success" id="gtPaidBtn">我已支付</button>
+        </div>
+        <div class="gt-vip-right">
+          <img id="gtVipQrImg" src="https://pub-1f2ba50106ed4026bd217cd777924d22.r2.dev/QR.png" alt="微信收款码" class="gt-vip-qr" />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 32 位微信支付订单号验证弹窗 -->
+  <div class="gt-overlay hidden" id="gtOrderOverlay" role="dialog" aria-modal="true" aria-label="订单号验证">
+    <div class="gt-dialog gt-center-dialog" id="gtOrderDialog">
+      <h2 class="gt-dialog-title">输入微信支付订单号</h2>
+      <p class="gt-dialog-sub">微信 → 我 → 服务 → 钱包 → 账单 → 复制 32 位交易单号</p>
+      <input type="text" id="gtOrderNumber" maxlength="32" inputmode="numeric" class="gt-order-input" placeholder="请输入 32 位订单号" />
+      <div class="gt-order-dots" id="gtOrderDots"></div>
+      <p class="gt-order-len" id="gtOrderLen">0 / 32</p>
+      <div class="gt-row-actions">
+        <button type="button" class="gt-btn-muted" id="gtCancelOrderBtn">返回</button>
+        <button type="button" class="gt-btn-success" id="gtSubmitOrderBtn" disabled>验证并开通</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 全局 Toast 容器 -->
+  <div class="gt-toast-container" id="gtToastContainer" aria-live="polite"></div>
+
+  <script src="assets/js/supabase.min.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/qrcode.min.js"></script>
+  <script src="assets/js/app.js"></script>
+  <script src="assets/js/site-switcher.js" data-current-site="myphone"></script>
+</body>
+</html>

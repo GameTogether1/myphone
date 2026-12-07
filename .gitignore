@@ -1,0 +1,15 @@
+# 原始抓取缓存（体积较大，无需上传 GitHub）
+cache/
+
+# Python 临时文件
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# 系统与编辑器文件
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
