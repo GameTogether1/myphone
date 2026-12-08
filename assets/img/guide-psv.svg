@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 625 800">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1020"/>
+      <stop offset="100%" stop-color="#131a2c"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="35%" r="60%">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#ffffff" fill-opacity="0.06"/>
+    </pattern>
+  </defs>
+  <rect width="625" height="800" fill="url(#bg)"/>
+  <rect width="625" height="800" fill="url(#dots)"/>
+  <rect width="625" height="800" fill="url(#glow)"/>
+  <rect x="14" y="14" width="597" height="772" rx="16" fill="none" stroke="#34d399" stroke-opacity="0.28" stroke-width="1.5"/>
+
+  <g transform="translate(312, 248)">
+    <rect x="-86" y="-18" width="172" height="36" rx="18" fill="#10b981" fill-opacity="0.22" stroke="#34d399" stroke-opacity="0.6"/>
+    <text x="0" y="6" text-anchor="middle" fill="#f8fafc" font-family="Inter, Noto Sans SC, sans-serif" font-size="15" font-weight="700" letter-spacing="1.5">PSV · 新手必看</text>
+  </g>
+
+  <text x="312" y="352" text-anchor="middle" fill="#ffffff" font-family="Inter, Noto Sans SC, sans-serif" font-size="56" font-weight="800" letter-spacing="2">PSV 使用指南</text>
+  <text x="312" y="424" text-anchor="middle" fill="#cbd5e1" font-family="Inter, Noto Sans SC, sans-serif" font-size="34" font-weight="600">提前解决 95% 安装与运行问题</text>
+
+  <line x1="112" y1="572" x2="512" y2="572" stroke="#ffffff" stroke-opacity="0.12"/>
+  <text x="312" y="608" text-anchor="middle" fill="#94a3b8" font-family="Inter, Noto Sans SC, sans-serif" font-size="20">HENlo / 固化 · NONPDRM vs Mai · Vita3K · 存档备份</text>
+</svg>

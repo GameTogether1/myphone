@@ -172,7 +172,9 @@
       list = [...list].sort((a, b) => (a.size_bytes || 0) - (b.size_bytes || 0));
     }
 
-    filteredGames = list;
+    const guides = list.filter((g) => g.is_guide);
+    const others = list.filter((g) => !g.is_guide);
+    filteredGames = [...guides, ...others];
     currentPage = 1;
     render();
   }
@@ -187,7 +189,8 @@
     const pageItems = filteredGames.slice(startIdx, startIdx + pageSize);
 
     const cfg = PLATFORM_CONFIG[currentPlatform] || PLATFORM_CONFIG.nds;
-    els.resultCount.textContent = `共找到 ${total} 款 ${cfg.label} 游戏（第 ${currentPage} / ${totalPages} 页）`;
+    const gameOnlyTotal = filteredGames.filter((g) => !g.is_guide).length;
+    els.resultCount.textContent = `共找到 ${gameOnlyTotal} 款 ${cfg.label} 游戏（第 ${currentPage} / ${totalPages} 页）`;
     const hints = [];
     if (currentFilter !== 'all') {
       const map = { hot: cfg.hotLabel, cn: '中文/汉化', quark: '含夸克资源' };
@@ -215,23 +218,25 @@
     const frag = document.createDocumentFragment();
     for (const game of pageItems) {
       const card = document.createElement('article');
-      card.className = 'game-card';
+      card.className = `game-card${game.is_guide ? ' guide-card' : ''}`;
       card.tabIndex = 0;
 
       const tags = extractTags(game);
       const { main: mainTitle, sub: subTitle } = splitTitle(game.title);
-      const tagPillsHtml = [
-        game.size_text ? `<span class="tag-pill size-pill">📦 ${escapeHtml(game.size_text)}</span>` : '',
-        ...tags.map((t) => `<span class="tag-pill">${escapeHtml(t)}</span>`),
-      ]
-        .filter(Boolean)
-        .join('');
+      const tagPillsHtml = game.is_guide
+        ? '<span class="tag-pill guide-pill">📖 使用说明</span><span class="tag-pill">置顶必看</span>'
+        : [
+            game.size_text ? `<span class="tag-pill size-pill">📦 ${escapeHtml(game.size_text)}</span>` : '',
+            ...tags.map((t) => `<span class="tag-pill">${escapeHtml(t)}</span>`),
+          ]
+            .filter(Boolean)
+            .join('');
 
       card.innerHTML = `
         <div class="card-cover">
           <img src="${escapeAttr(game.cover || '')}" alt="${escapeAttr(mainTitle)}" loading="lazy" referrerpolicy="no-referrer" />
           <div class="card-badges">
-            ${game.is_hot ? '<span class="badge-hot">🔥 热门</span>' : ''}
+            ${game.is_guide ? '<span class="badge-guide">📌 置顶必看</span>' : game.is_hot ? '<span class="badge-hot">🔥 热门</span>' : ''}
           </div>
         </div>
         <div class="card-body">
@@ -240,11 +245,14 @@
           ${subTitle ? `<p class="card-subtitle">${escapeHtml(subTitle)}</p>` : ''}
           <div class="card-footer">
             ${
-              game.quark_url
-                ? `<button type="button" class="card-quark-btn">夸克链接</button>`
-                : '<span class="card-detail-hint">暂无夸克资源</span>'
+              game.is_guide
+                ? '<span class="card-detail-hint">新手必看 · 使用教程</span><span class="card-detail-hint">阅读全文 →</span>'
+                : `${
+                    game.quark_url
+                      ? '<button type="button" class="card-quark-btn">夸克链接</button>'
+                      : '<span class="card-detail-hint">暂无夸克资源</span>'
+                  }<span class="card-detail-hint">查看详情 →</span>`
             }
-            <span class="card-detail-hint">查看详情 →</span>
           </div>
         </div>
       `;
@@ -418,19 +426,59 @@
     els.modalDate.textContent = game.date ? `收录于 ${formatDate(game.date)}` : '';
     els.modalSize.textContent = game.size_text ? `📦 ${game.size_text}` : '';
 
-    // Format description paragraphs cleanly inside scrollable container
-    const paras = (game.description || '').split(/\n{2,}/).filter(Boolean);
-    els.modalDescription.innerHTML = paras
-      .map((p) => {
-        const trimmed = p.trim();
-        const isHeading = /^[\u{1F300}-\u{1FAFF}📅📚📜🎮🕹️🏆✨💡📖🎯🎵⚙️🛠️🔥⭐]/u.test(trimmed) && trimmed.length <= 36;
-        return `<p class="${isHeading ? 'desc-section-title' : ''}">${escapeHtml(trimmed)}</p>`;
-      })
-      .join('');
-    els.modalDescription.scrollTop = 0;
+    const oldToc = els.modal.querySelector('.guide-toc');
+    if (oldToc) oldToc.remove();
 
-    // Quark Drive QR (gated by membership / daily free quota)
-    renderModalQuarkState(game);
+    if (game.is_guide && Array.isArray(game.guide_sections)) {
+      els.modalTags.innerHTML = '<span class="tag-pill guide-pill">📖 使用说明</span><span class="tag-pill">置顶必看</span>';
+      els.modalQuarkPanel.classList.add('hidden');
+
+      els.modalDescription.innerHTML = game.guide_sections
+        .map((sec, idx) => {
+          const blocksHtml = (sec.blocks || [])
+            .map((b) =>
+              b.type === 'code'
+                ? `<pre class="guide-code">${escapeHtml(b.text)}</pre>`
+                : `<p class="guide-p">${escapeHtml(b.text)}</p>`
+            )
+            .join('');
+          return `<section class="guide-section" id="guideSec_${idx}"><h3 class="guide-heading">${escapeHtml(sec.heading)}</h3>${blocksHtml}</section>`;
+        })
+        .join('');
+      els.modalDescription.scrollTop = 0;
+
+      const toc = document.createElement('div');
+      toc.className = 'guide-toc';
+      toc.innerHTML = `<div class="guide-toc-title">📑 章节快速跳转</div>`;
+      game.guide_sections.forEach((sec, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'guide-toc-btn';
+        btn.textContent = sec.heading;
+        btn.addEventListener('click', () => {
+          const targetEl = document.getElementById(`guideSec_${idx}`);
+          if (targetEl) {
+            targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        });
+        toc.appendChild(btn);
+      });
+      els.modalQuarkPanel.parentNode.insertBefore(toc, els.modalQuarkPanel);
+    } else {
+      // Format description paragraphs cleanly inside scrollable container
+      const paras = (game.description || '').split(/\n{2,}/).filter(Boolean);
+      els.modalDescription.innerHTML = paras
+        .map((p) => {
+          const trimmed = p.trim();
+          const isHeading = /^[\u{1F300}-\u{1FAFF}📅📚📜🎮🕹️🏆✨💡📖🎯🎵⚙️🛠️🔥⭐]/u.test(trimmed) && trimmed.length <= 36;
+          return `<p class="${isHeading ? 'desc-section-title' : ''}">${escapeHtml(trimmed)}</p>`;
+        })
+        .join('');
+      els.modalDescription.scrollTop = 0;
+
+      // Quark Drive QR (gated by membership / daily free quota)
+      renderModalQuarkState(game);
+    }
 
     els.modal.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
@@ -485,7 +533,7 @@
 
     if (platformCache[key]) {
       allGames = platformCache[key];
-      els.statTotal.textContent = allGames.length;
+      els.statTotal.textContent = allGames.filter((g) => !g.is_guide).length;
       applyFilters();
       return;
     }
@@ -499,7 +547,7 @@
       const data = await res.json();
       platformCache[key] = data;
       allGames = data;
-      els.statTotal.textContent = allGames.length;
+      els.statTotal.textContent = allGames.filter((g) => !g.is_guide).length;
       applyFilters();
     } catch (err) {
       allGames = [];
@@ -581,7 +629,8 @@
   });
 
   els.randomGameBtn.addEventListener('click', () => {
-    const pool = filteredGames.length ? filteredGames : allGames;
+    const rawPool = filteredGames.length ? filteredGames : allGames;
+    const pool = rawPool.filter((g) => !g.is_guide);
     if (!pool.length) return;
     const pick = pool[Math.floor(Math.random() * pool.length)];
     openModal(pick);

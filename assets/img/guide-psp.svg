@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 860">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1020"/>
+      <stop offset="100%" stop-color="#131a2c"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="35%" r="60%">
+      <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#ffffff" fill-opacity="0.06"/>
+    </pattern>
+  </defs>
+  <rect width="500" height="860" fill="url(#bg)"/>
+  <rect width="500" height="860" fill="url(#dots)"/>
+  <rect width="500" height="860" fill="url(#glow)"/>
+  <rect x="14" y="14" width="472" height="832" rx="16" fill="none" stroke="#38bdf8" stroke-opacity="0.28" stroke-width="1.5"/>
+
+  <g transform="translate(250, 266)">
+    <rect x="-86" y="-18" width="172" height="36" rx="18" fill="#0ea5e9" fill-opacity="0.22" stroke="#38bdf8" stroke-opacity="0.6"/>
+    <text x="0" y="6" text-anchor="middle" fill="#f8fafc" font-family="Inter, Noto Sans SC, sans-serif" font-size="15" font-weight="700" letter-spacing="1.5">PSP · 新手必看</text>
+  </g>
+
+  <text x="250" y="378" text-anchor="middle" fill="#ffffff" font-family="Inter, Noto Sans SC, sans-serif" font-size="56" font-weight="800" letter-spacing="2">PSP 使用指南</text>
+  <text x="250" y="455" text-anchor="middle" fill="#cbd5e1" font-family="Inter, Noto Sans SC, sans-serif" font-size="34" font-weight="600">提前解决 95% 安装与运行问题</text>
+
+  <line x1="90" y1="617" x2="410" y2="617" stroke="#ffffff" stroke-opacity="0.12"/>
+  <text x="250" y="653" text-anchor="middle" fill="#94a3b8" font-family="Inter, Noto Sans SC, sans-serif" font-size="20">ISO / CSO · PPSSPP · 高清贴图 · 金手指与 DLC</text>
+</svg>
