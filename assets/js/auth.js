@@ -449,86 +449,42 @@
       return false;
     }
 
-    const today = getTodayDateStr();
     const gameKey = String(gameId);
 
     try {
-      const { data, error } = await withTimeout(
-        supabaseClient
-          .from('GameTogether')
-          .select('daily_download_count, daily_download_date, daily_download_game_id, is_member')
-          .eq('id', currentUser.id)
-          .single()
+      const { data: rpcRes, error } = await withTimeout(
+        supabaseClient.rpc('check_and_consume_download', { p_game_id: gameKey })
       );
 
-      if (error || !data) {
+      if (error || !rpcRes) {
         window.showToast('查询下载额度失败，请稍后重试', 'error');
         return false;
       }
 
-      if (data.is_member === true) {
-        currentUserProfile = { ...currentUserProfile, ...data, is_member: true };
+      if (rpcRes.is_member === true) {
+        currentUserProfile = { ...(currentUserProfile || {}), is_member: true };
         updateAuthUI();
         return true;
       }
 
-      let count = data.daily_download_count || 0;
-      const date = data.daily_download_date;
-      let allowedGameId = data.daily_download_game_id;
-
-      // 跨天自动重置
-      if (date !== today) {
-        count = 0;
-        allowedGameId = null;
-        await withTimeout(
-          supabaseClient
-            .from('GameTogether')
-            .update({
-              daily_download_count: 0,
-              daily_download_date: today,
-              daily_download_game_id: null,
-            })
-            .eq('id', currentUser.id)
-        );
-      }
-
-      // 当日已获取的同一款游戏不限次数
-      if (allowedGameId && String(allowedGameId) === gameKey) {
-        currentUserProfile = {
-          ...currentUserProfile,
-          daily_download_count: count,
-          daily_download_date: today,
-          daily_download_game_id: allowedGameId,
-        };
-        return true;
-      }
-
-      // 非会员每日已达上限
-      if (count >= 1) {
-        openMemberLimitModal();
+      if (!rpcRes.allowed) {
+        if (rpcRes.reason === 'limit_reached') {
+          openMemberLimitModal();
+        } else {
+          window.showToast(rpcRes.message || '下载校验失败，请稍后重试', 'error');
+        }
         return false;
       }
 
-      // 首次获取：云端记录次数与游戏 ID
-      const { error: updateError } = await withTimeout(
-        supabaseClient
-          .from('GameTogether')
-          .update({
-            daily_download_count: count + 1,
-            daily_download_date: today,
-            daily_download_game_id: gameKey,
-          })
-          .eq('id', currentUser.id)
-      );
-      if (updateError) throw updateError;
-
       currentUserProfile = {
-        ...currentUserProfile,
-        daily_download_count: count + 1,
-        daily_download_date: today,
-        daily_download_game_id: gameKey,
+        ...(currentUserProfile || {}),
+        daily_download_count: 1,
+        daily_download_date: rpcRes.daily_download_date || getTodayDateStr(),
+        daily_download_game_id: rpcRes.daily_download_game_id || gameKey,
       };
-      window.showToast('已使用今日免费名额（开通会员可享全站无限获取）', 'info');
+      if (rpcRes.used_free_quota) {
+        window.showToast('已使用今日免费名额（开通会员可享全站无限获取）', 'info');
+      }
       notifyAuthChange();
       return true;
     } catch (err) {
@@ -686,29 +642,17 @@
     submitBtn.disabled = true;
     submitBtn.textContent = '验证中...';
     try {
-      const { data: existingOrder, error: checkError } = await withTimeout(
-        supabaseClient
-          .from('GameTogether')
-          .select('id, order_id')
-          .eq('order_id', orderNo)
-          .maybeSingle()
+      const { data: rpcRes, error } = await withTimeout(
+        supabaseClient.rpc('activate_vip_by_order', { p_order_id: orderNo })
       );
-      if (checkError) throw checkError;
-      if (existingOrder) {
-        window.showToast('该订单号已被使用', 'error');
+      if (error) throw error;
+      if (!rpcRes?.ok) {
+        window.showToast(rpcRes?.message || '该订单号无效或已被使用', 'error');
         shakeEl(dialog);
         submitBtn.disabled = false;
         submitBtn.textContent = '验证并开通';
         return;
       }
-
-      const { error: updateError } = await withTimeout(
-        supabaseClient
-          .from('GameTogether')
-          .update({ is_member: true, order_id: orderNo })
-          .eq('id', currentUser.id)
-      );
-      if (updateError) throw updateError;
 
       currentUserProfile = { ...(currentUserProfile || {}), is_member: true, order_id: orderNo };
       window.showToast('🎉 终身会员开通成功！全站资源已无限解锁', 'success');
