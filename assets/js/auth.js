@@ -1,13 +1,17 @@
 /**
- * 一块掌机 (myphone) 会员与充值系统模块
- * 与全站共用 Supabase 账号与 GameTogether 会员表：
- * - 登录 / 注册 / 记住邮箱 / 密码强度提示
- * - 忘记密码（邮箱 OTP 验证码自助重置 + 管理员微信兜底）
+ * 一块游戏 (GameTogether) 全站统一会员与充值系统模块 v2.0
+ * 自包含独立命名空间 CSS (.gt-*) + 自注入弹窗 DOM，7 大站点 100% 像素级一致：
+ * - 登录 / 注册 / 记住邮箱 / 密码可见切换 / 密码强度检测
+ * - 忘记密码（邮箱 OTP 验证码自助重置 + 60s 冷却 + 管理员微信一键复制兜底）
  * - 修改密码（含 PASSWORD_RECOVERY 自动唤起）
- * - 会员开通（微信收款码 + 32 位当日订单号查重验证）
- * - 下载/扫码权限校验（会员无限获取；非会员每日免费获取 1 款游戏，同款当日可重复获取）
+ * - 会员开通（微信收款码 + 32 位当日订单号服务端 RPC 验重激活）
+ * - 每日免费额度服务端 RPC 原子校验（全站统一，彻底禁止前端直改表）
+ * - 自动兼容全站 7 个站点的所有业务调用接口 (gtAuth / AuthState / checkMemberAndAccess / myemu)
  */
 (() => {
+  if (window.__GT_UNIFIED_AUTH_INIT__) return;
+  window.__GT_UNIFIED_AUTH_INIT__ = true;
+
   const SUPABASE_URL = 'https://szeedpcuharbupkjrnob.supabase.co';
   const SUPABASE_ANON_KEY =
     'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InN6ZWVkcGN1aGFyYnVwa2pybm9iIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI1NTY3MDAsImV4cCI6MjA4ODEzMjcwMH0.7Qhchq8-NJG_Yqpx40r2idwt9iN98Hg63cHWIZ8lMTY';
@@ -25,6 +29,7 @@
 
   let currentUser = null;
   let currentUserProfile = null;
+  let isNonMemberDailyLimitReached = false;
   const authListeners = new Set();
 
   function notifyAuthChange() {
@@ -37,7 +42,6 @@
     });
   }
 
-  // ===== 日期工具（与 myswitch / mygame 云端字段格式保持完全一致） =====
   function getTodayDateStr() {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -63,16 +67,724 @@
       .replace(/"/g, '&quot;');
   }
 
-  // ===== 全站 Toast =====
+  // ===== 注入全站统一独立样式（零冲突、不依赖 Tailwind / FontAwesome） =====
+  function injectStyles() {
+    if (document.getElementById('gt-unified-auth-style')) return;
+    const style = document.createElement('style');
+    style.id = 'gt-unified-auth-style';
+    style.textContent = `
+      .gt-auth-hidden { display: none !important; }
+      .gt-auth-root, .gt-auth-root *, .gt-overlay, .gt-overlay *, .gt-toast-container, .gt-toast-container * {
+        box-sizing: border-box;
+        font-family: Inter, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+      }
+      .gt-login-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 36px;
+        padding: 0 15px;
+        border-radius: 999px;
+        border: 1px solid rgba(59, 130, 246, 0.45);
+        background: linear-gradient(135deg, #2563eb, #7c3aed);
+        color: #fff;
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1;
+        cursor: pointer;
+        white-space: nowrap;
+        box-shadow: 0 4px 16px rgba(37, 99, 235, 0.35);
+        transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+      }
+      .gt-login-btn:hover {
+        transform: translateY(-1px);
+        filter: brightness(1.08);
+        box-shadow: 0 6px 20px rgba(124, 58, 237, 0.45);
+      }
+      .gt-user-menu {
+        position: relative;
+        display: inline-block;
+      }
+      .gt-user-trigger {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        height: 38px;
+        padding: 3px 12px 3px 4px;
+        border-radius: 999px;
+        border: 1px solid rgba(99, 130, 210, 0.42);
+        background: rgba(18, 23, 36, 0.92);
+        color: #f1f5f9;
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+      }
+      .gt-user-trigger:hover, .gt-user-menu.open .gt-user-trigger {
+        border-color: rgba(59, 130, 246, 0.72);
+        background: rgba(24, 31, 48, 0.96);
+        box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.16);
+      }
+      .gt-user-avatar {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+        color: #fff;
+        font-size: 12.5px;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      .gt-user-name {
+        max-width: 108px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: #f8fafc;
+        font-weight: 600;
+      }
+      .gt-vip-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: rgba(245, 158, 11, 0.16);
+        border: 1px solid rgba(245, 158, 11, 0.5);
+        color: #fbbf24;
+        font-size: 11px;
+        font-weight: 700;
+        line-height: 1.2;
+        white-space: nowrap;
+      }
+      .gt-free-badge {
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: rgba(148, 163, 184, 0.14);
+        border: 1px solid rgba(148, 163, 184, 0.22);
+        color: #94a3b8;
+        font-size: 11px;
+        line-height: 1.2;
+        white-space: nowrap;
+      }
+      .gt-user-caret {
+        font-size: 10px;
+        color: #94a3b8;
+        transition: transform 0.2s ease;
+        margin-left: 1px;
+      }
+      .gt-user-menu.open .gt-user-caret {
+        transform: rotate(180deg);
+      }
+      .gt-user-dropdown {
+        position: absolute;
+        top: calc(100% + 10px);
+        right: 0;
+        width: 236px;
+        padding: 10px;
+        border-radius: 16px;
+        background: rgba(15, 18, 28, 0.97);
+        backdrop-filter: blur(18px);
+        -webkit-backdrop-filter: blur(18px);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        box-shadow: 0 22px 54px rgba(0, 0, 0, 0.72);
+        opacity: 0;
+        visibility: hidden;
+        transform: translateY(-6px);
+        transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s;
+        z-index: 9990;
+        text-align: left;
+      }
+      .gt-user-menu.open .gt-user-dropdown {
+        opacity: 1;
+        visibility: visible;
+        transform: translateY(0);
+      }
+      .gt-dropdown-head {
+        padding: 8px 10px 12px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        margin-bottom: 6px;
+      }
+      .gt-dropdown-email {
+        font-size: 13px;
+        color: #f8fafc;
+        font-weight: 700;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .gt-dropdown-status {
+        margin-top: 5px;
+        font-size: 11.5px;
+        color: #94a3b8;
+      }
+      .gt-dropdown-status.is-vip {
+        color: #fbbf24;
+        font-weight: 600;
+      }
+      .gt-dropdown-item {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding: 10px 10px;
+        border: none;
+        border-radius: 10px;
+        background: transparent;
+        color: #e2e8f0;
+        font-size: 13.5px;
+        font-weight: 500;
+        text-align: left;
+        cursor: pointer;
+        transition: background 0.16s ease;
+      }
+      .gt-dropdown-item:hover { background: rgba(255, 255, 255, 0.07); }
+      .gt-dropdown-item.gt-item-vip { color: #fbbf24; font-weight: 600; }
+      .gt-dropdown-item.gt-item-vip:hover { background: rgba(245, 158, 11, 0.12); }
+      .gt-dropdown-item.gt-item-danger { color: #fb7185; }
+      .gt-dropdown-item.gt-item-danger:hover { background: rgba(244, 63, 94, 0.12); }
+      .gt-dropdown-divider {
+        height: 1px;
+        background: rgba(255, 255, 255, 0.08);
+        margin: 6px 4px;
+      }
+
+      /* 统一弹窗层 */
+      .gt-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 99990;
+        background: rgba(4, 6, 11, 0.82);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+      }
+      .gt-dialog {
+        position: relative;
+        width: 100%;
+        max-width: 420px;
+        max-height: 92vh;
+        overflow-y: auto;
+        padding: 28px 24px 24px;
+        border-radius: 20px;
+        background: linear-gradient(180deg, #151924, #10131c);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        box-shadow: 0 28px 70px rgba(0, 0, 0, 0.75);
+        color: #f1f5f9;
+        text-align: left;
+      }
+      .gt-center-dialog { text-align: center; }
+      .gt-close {
+        position: absolute;
+        top: 14px;
+        right: 14px;
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(255, 255, 255, 0.05);
+        color: #94a3b8;
+        font-size: 15px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: background 0.18s ease, color 0.18s ease;
+      }
+      .gt-close:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
+      .gt-dialog-head { text-align: center; margin-bottom: 18px; }
+      .gt-dialog-badge {
+        width: 54px;
+        height: 54px;
+        margin: 0 auto 12px;
+        border-radius: 16px;
+        background: linear-gradient(135deg, #2563eb, #7c3aed);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 26px;
+        box-shadow: 0 10px 26px rgba(37, 99, 235, 0.35);
+      }
+      .gt-badge-gold {
+        background: linear-gradient(135deg, #f59e0b, #ea580c);
+        box-shadow: 0 10px 26px rgba(245, 158, 11, 0.35);
+      }
+      .gt-dialog-title { margin: 0 0 6px; font-size: 20px; font-weight: 700; color: #fff; }
+      .gt-dialog-sub { margin: 0; font-size: 12.5px; color: #94a3b8; line-height: 1.6; }
+      .gt-tabs {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+        padding: 4px;
+        margin-bottom: 18px;
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      .gt-tab {
+        padding: 8px 0;
+        border: none;
+        border-radius: 9px;
+        background: transparent;
+        color: #94a3b8;
+        font-size: 13.5px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.18s ease, color 0.18s ease;
+      }
+      .gt-tab.active {
+        background: rgba(59, 130, 246, 0.22);
+        color: #fff;
+        box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.48);
+      }
+      .gt-form { display: flex; flex-direction: column; gap: 12px; }
+      .gt-field { position: relative; }
+      .gt-input {
+        width: 100%;
+        padding: 11px 14px;
+        border-radius: 11px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        background: rgba(9, 11, 16, 0.76);
+        color: #fff;
+        font-size: 14px;
+        outline: none;
+        transition: border-color 0.18s ease, box-shadow 0.18s ease;
+      }
+      .gt-input::placeholder { color: #64748b; }
+      .gt-input:focus {
+        border-color: #3b82f6;
+        box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25);
+      }
+      .gt-input-mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        letter-spacing: 2px;
+      }
+      .gt-pwd-field .gt-input { padding-right: 42px; }
+      .gt-toggle-pwd {
+        position: absolute;
+        right: 8px;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 30px;
+        height: 30px;
+        border: none;
+        background: transparent;
+        cursor: pointer;
+        font-size: 15px;
+        opacity: 0.75;
+      }
+      .gt-toggle-pwd:hover { opacity: 1; }
+      .gt-form-row-end { display: flex; justify-content: flex-end; margin-top: -4px; }
+      .gt-link, .gt-link-btn {
+        border: none;
+        background: transparent;
+        padding: 0;
+        color: #60a5fa;
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+        text-decoration: none;
+      }
+      .gt-link:hover, .gt-link-btn:hover { text-decoration: underline; }
+      .gt-strength { font-size: 12px; color: #94a3b8; margin-top: -4px; padding: 0 4px; }
+      .gt-btn-primary, .gt-btn-success, .gt-btn-vip, .gt-btn-muted {
+        width: 100%;
+        padding: 11px 16px;
+        border: none;
+        border-radius: 11px;
+        font-size: 14px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: transform 0.16s ease, filter 0.16s ease, opacity 0.16s ease;
+      }
+      .gt-btn-primary { background: linear-gradient(135deg, #2563eb, #4f46e5); color: #fff; }
+      .gt-btn-primary.gt-btn-reg { background: linear-gradient(135deg, #7c3aed, #ec4899); }
+      .gt-btn-success { background: linear-gradient(135deg, #10b981, #059669); color: #022c22; }
+      .gt-btn-vip { background: linear-gradient(135deg, #f59e0b, #ea580c); color: #fff; }
+      .gt-btn-muted { background: rgba(255, 255, 255, 0.08); color: #f1f5f9; }
+      .gt-btn-primary:hover:not(:disabled), .gt-btn-success:hover:not(:disabled),
+      .gt-btn-vip:hover:not(:disabled), .gt-btn-muted:hover:not(:disabled) {
+        filter: brightness(1.08);
+        transform: translateY(-1px);
+      }
+      .gt-btn-primary:disabled, .gt-btn-success:disabled, .gt-btn-vip:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .gt-btn-text {
+        border: none;
+        background: transparent;
+        color: #94a3b8;
+        font-size: 13px;
+        padding: 6px;
+        cursor: pointer;
+      }
+      .gt-btn-text:hover { color: #fff; }
+      .gt-switch-tip { margin: 4px 0 0; text-align: center; font-size: 12.5px; color: #94a3b8; }
+      .gt-forgot-meta {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 12px;
+        color: #94a3b8;
+        gap: 8px;
+      }
+      .gt-forgot-meta strong { color: #60a5fa; }
+      .gt-wechat-card {
+        margin-top: 18px;
+        padding-top: 14px;
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+        text-align: center;
+      }
+      .gt-wechat-label { display: block; font-size: 12px; color: #94a3b8; margin-bottom: 8px; }
+      .gt-wechat-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 9px 12px;
+        border-radius: 10px;
+        background: rgba(9, 11, 16, 0.65);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      .gt-wechat-id {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 14px;
+        font-weight: 700;
+        color: #34d399;
+      }
+      .gt-copy-btn {
+        padding: 5px 12px;
+        border: none;
+        border-radius: 7px;
+        background: #10b981;
+        color: #022c22;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .gt-stack-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 20px; }
+      .gt-row-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; }
+
+      /* 开通会员弹窗 */
+      .gt-vip-dialog { max-width: 680px; padding: 0; overflow: hidden; }
+      .gt-vip-layout { display: grid; grid-template-columns: 1fr 1fr; }
+      .gt-vip-left { padding: 28px 26px; display: flex; flex-direction: column; justify-content: center; }
+      .gt-vip-title {
+        margin: 0 0 12px;
+        font-size: 26px;
+        font-weight: 800;
+        background: linear-gradient(90deg, #fbbf24, #f97316);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+      .gt-vip-desc { margin: 0 0 6px; font-size: 14px; color: #e2e8f0; }
+      .gt-vip-tip-box {
+        margin: 16px 0 22px;
+        padding: 12px 14px;
+        border-radius: 12px;
+        background: rgba(245, 158, 11, 0.1);
+        border: 1px solid rgba(245, 158, 11, 0.3);
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .gt-vip-tip-box strong { font-size: 13.5px; color: #fbbf24; }
+      .gt-vip-tip-box span { font-size: 12px; color: #94a3b8; line-height: 1.5; }
+      .gt-vip-right {
+        background: rgba(9, 11, 16, 0.75);
+        padding: 24px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .gt-vip-qr { width: 100%; max-width: 260px; border-radius: 14px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55); }
+
+      /* 32位订单号输入 */
+      .gt-order-input {
+        width: 100%;
+        margin-top: 16px;
+        padding: 10px 6px;
+        border: none;
+        border-bottom: 2px solid rgba(255, 255, 255, 0.18);
+        background: transparent;
+        color: #fff;
+        text-align: center;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 16px;
+        letter-spacing: 1px;
+        outline: none;
+      }
+      .gt-order-input:focus { border-bottom-color: #10b981; }
+      .gt-order-dots {
+        display: grid;
+        grid-template-columns: repeat(32, 1fr);
+        gap: 3px;
+        margin-top: 12px;
+      }
+      .gt-order-dot {
+        height: 5px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.12);
+        transition: background 0.15s ease;
+      }
+      .gt-order-dot.filled { background: #10b981; }
+      .gt-order-len {
+        margin: 8px 0 0;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        color: #94a3b8;
+      }
+
+      /* 全局 Toast */
+      .gt-toast-container {
+        position: fixed;
+        top: 76px;
+        right: 18px;
+        z-index: 99999;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        pointer-events: none;
+      }
+      .gt-toast {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        max-width: 340px;
+        padding: 11px 16px;
+        border-radius: 12px;
+        background: rgba(15, 18, 28, 0.96);
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        color: #fff;
+        font-size: 13px;
+        font-weight: 500;
+        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+        transform: translateX(120%);
+        opacity: 0;
+        transition: transform 0.25s ease, opacity 0.25s ease;
+        pointer-events: auto;
+      }
+      .gt-toast.show { transform: translateX(0); opacity: 1; }
+      .gt-toast-icon {
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 12px;
+        font-weight: 800;
+        flex-shrink: 0;
+      }
+      .gt-toast-success { border-color: rgba(16, 185, 129, 0.45); }
+      .gt-toast-success .gt-toast-icon { background: rgba(16, 185, 129, 0.2); color: #34d399; }
+      .gt-toast-error { border-color: rgba(244, 63, 94, 0.45); }
+      .gt-toast-error .gt-toast-icon { background: rgba(244, 63, 94, 0.2); color: #fb7185; }
+      .gt-toast-warning { border-color: rgba(245, 158, 11, 0.45); }
+      .gt-toast-warning .gt-toast-icon { background: rgba(245, 158, 11, 0.2); color: #fbbf24; }
+      .gt-toast-info { border-color: rgba(59, 130, 246, 0.45); }
+      .gt-toast-info .gt-toast-icon { background: rgba(59, 130, 246, 0.2); color: #60a5fa; }
+
+      @keyframes gtShake {
+        0%, 100% { transform: translateX(0); }
+        20%, 60% { transform: translateX(-6px); }
+        40%, 80% { transform: translateX(6px); }
+      }
+      .gt-shake { animation: gtShake 0.42s ease; }
+
+      @media (max-width: 640px) {
+        .gt-login-btn { padding: 0 11px; font-size: 12px; height: 32px; }
+        .gt-user-trigger { height: 34px; padding: 2px 9px 2px 3px; }
+        .gt-user-avatar { width: 24px; height: 24px; font-size: 11px; }
+        .gt-user-name { max-width: 68px; font-size: 12px; }
+        .gt-vip-layout { grid-template-columns: 1fr; }
+        .gt-vip-left { padding: 22px 20px 18px; }
+        .gt-vip-right { padding: 16px 20px 22px; }
+        .gt-vip-qr { max-width: 210px; }
+        .gt-toast-container { right: 12px; left: 12px; top: 68px; }
+        .gt-toast { max-width: none; }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  // ===== 注入全站统一弹窗 DOM（如果页面尚未包含） =====
+  function injectModals() {
+    if (document.getElementById('gtAuthOverlay')) return;
+    const host = document.createElement('div');
+    host.id = 'gt-unified-auth-modals';
+    host.innerHTML = `
+      <!-- 登录 / 注册弹窗 -->
+      <div class="gt-overlay gt-auth-hidden" id="gtAuthOverlay" role="dialog" aria-modal="true" aria-label="账号登录与注册">
+        <div class="gt-dialog" id="gtAuthDialog">
+          <button type="button" class="gt-close" id="gtAuthClose" aria-label="关闭">✕</button>
+          <div class="gt-dialog-head">
+            <div class="gt-dialog-badge">🎮</div>
+            <h2 class="gt-dialog-title">一块游戏 · 会员中心</h2>
+            <p class="gt-dialog-sub">全站通用账号，一次开通终身无限下载</p>
+          </div>
+          <div class="gt-tabs">
+            <button type="button" class="gt-tab active" id="gtTabLogin">登录</button>
+            <button type="button" class="gt-tab" id="gtTabRegister">注册</button>
+          </div>
+          <form id="gtLoginForm" class="gt-form">
+            <div class="gt-field">
+              <input type="email" id="gtLoginEmail" name="email" autocomplete="username" placeholder="请输入电子邮箱" class="gt-input" required />
+            </div>
+            <div class="gt-field gt-pwd-field">
+              <input type="password" id="gtLoginPassword" name="password" autocomplete="current-password" placeholder="请输入密码" class="gt-input" required />
+              <button type="button" class="gt-toggle-pwd" data-target="gtLoginPassword" aria-label="切换密码可见">👁️</button>
+            </div>
+            <div class="gt-form-row-end">
+              <a href="#" id="gtForgotLink" class="gt-link">忘记密码？</a>
+            </div>
+            <button type="submit" class="gt-btn-primary" id="gtLoginSubmit">立即登录</button>
+            <p class="gt-switch-tip">还没有账号？<button type="button" class="gt-link-btn" id="gtSwitchToRegister">立即注册</button></p>
+          </form>
+          <form id="gtRegisterForm" class="gt-form gt-auth-hidden">
+            <div class="gt-field">
+              <input type="email" id="gtRegEmail" name="email" autocomplete="email" placeholder="请输入电子邮箱" class="gt-input" required />
+            </div>
+            <div class="gt-field gt-pwd-field">
+              <input type="password" id="gtRegPassword" name="new-password" autocomplete="new-password" minlength="6" placeholder="请输入密码（至少 6 位）" class="gt-input" required />
+              <button type="button" class="gt-toggle-pwd" data-target="gtRegPassword" aria-label="切换密码可见">👁️</button>
+            </div>
+            <div id="gtRegPwdStrength" class="gt-strength gt-auth-hidden">密码强度：<span id="gtRegStrengthText"></span></div>
+            <div class="gt-field">
+              <input type="password" id="gtRegConfirm" name="confirm-password" autocomplete="new-password" minlength="6" placeholder="请再次确认密码" class="gt-input" required />
+            </div>
+            <button type="submit" class="gt-btn-primary gt-btn-reg" id="gtRegSubmit">立即注册</button>
+            <p class="gt-switch-tip">已有账号？<button type="button" class="gt-link-btn" id="gtSwitchToLogin">立即登录</button></p>
+          </form>
+        </div>
+      </div>
+
+      <!-- 忘记密码弹窗 -->
+      <div class="gt-overlay gt-auth-hidden" id="gtForgotOverlay" role="dialog" aria-modal="true" aria-label="找回密码">
+        <div class="gt-dialog">
+          <button type="button" class="gt-close" id="gtForgotClose" aria-label="关闭">✕</button>
+          <div class="gt-dialog-head">
+            <div class="gt-dialog-badge">🔐</div>
+            <h2 class="gt-dialog-title">找回密码</h2>
+            <p class="gt-dialog-sub">输入注册邮箱获取验证码，直接在当前页面重置密码</p>
+          </div>
+          <form id="gtForgotStep1" class="gt-form">
+            <input type="email" id="gtForgotEmail" class="gt-input" placeholder="请输入注册时的电子邮箱" required />
+            <button type="submit" class="gt-btn-primary" id="gtForgotSendBtn">发送验证码</button>
+          </form>
+          <form id="gtForgotStep2" class="gt-form gt-auth-hidden">
+            <div class="gt-forgot-meta">
+              <span>已发送至：<strong id="gtForgotEmailDisplay"></strong></span>
+              <button type="button" class="gt-link-btn" id="gtForgotResendBtn">重新发送</button>
+            </div>
+            <input type="text" id="gtForgotCode" inputmode="numeric" autocomplete="one-time-code" class="gt-input gt-input-mono" placeholder="请输入邮件中的验证码" required />
+            <input type="password" id="gtForgotNewPwd" minlength="6" class="gt-input" placeholder="设置新密码（至少 6 位）" required />
+            <input type="password" id="gtForgotConfirmPwd" minlength="6" class="gt-input" placeholder="确认新密码" required />
+            <button type="submit" class="gt-btn-success" id="gtForgotVerifyBtn">验证并修改密码</button>
+            <button type="button" class="gt-btn-text" id="gtForgotBackBtn">更换邮箱</button>
+          </form>
+          <div class="gt-wechat-card">
+            <span class="gt-wechat-label">收不到邮件？联系管理员微信协助</span>
+            <div class="gt-wechat-row">
+              <span class="gt-wechat-id">${ADMIN_WECHAT}</span>
+              <button type="button" class="gt-copy-btn" id="gtCopyWechatBtn">复制</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 修改密码弹窗 -->
+      <div class="gt-overlay gt-auth-hidden" id="gtChangePwdOverlay" role="dialog" aria-modal="true" aria-label="修改密码">
+        <div class="gt-dialog">
+          <button type="button" class="gt-close" id="gtChangePwdClose" aria-label="关闭">✕</button>
+          <div class="gt-dialog-head">
+            <div class="gt-dialog-badge">🔑</div>
+            <h2 class="gt-dialog-title">修改密码</h2>
+            <p class="gt-dialog-sub">请设置您的新登录密码（至少 6 位）</p>
+          </div>
+          <form id="gtChangePwdForm" class="gt-form">
+            <input type="password" id="gtNewPassword" minlength="6" class="gt-input" placeholder="新密码（至少 6 位）" required />
+            <div id="gtChangePwdStrength" class="gt-strength gt-auth-hidden">密码强度：<span id="gtChangeStrengthText"></span></div>
+            <input type="password" id="gtConfirmNewPassword" minlength="6" class="gt-input" placeholder="确认新密码" required />
+            <button type="submit" class="gt-btn-primary" id="gtChangePwdSubmit">确认修改</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- 会员限制 / 专属提示弹窗 -->
+      <div class="gt-overlay gt-auth-hidden" id="gtMemberOverlay" role="dialog" aria-modal="true" aria-label="会员提示">
+        <div class="gt-dialog gt-center-dialog">
+          <button type="button" class="gt-close" id="gtMemberClose" aria-label="关闭">✕</button>
+          <div class="gt-dialog-badge gt-badge-gold">👑</div>
+          <h2 class="gt-dialog-title" id="gtMemberTitle">今日免费次数已用完</h2>
+          <p class="gt-dialog-sub" id="gtMemberDesc">非会员每天可免费获取 1 款游戏资源<br />开通终身会员，全站 6 大板块资源无限畅享</p>
+          <div class="gt-stack-actions">
+            <button type="button" class="gt-btn-vip" id="gtGotoVipBtn">👑 开通终身会员</button>
+            <button type="button" class="gt-btn-text" id="gtCancelMemberBtn">暂不开通</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 开通会员 / 微信支付弹窗 -->
+      <div class="gt-overlay gt-auth-hidden" id="gtVipOverlay" role="dialog" aria-modal="true" aria-label="开通会员">
+        <div class="gt-dialog gt-vip-dialog">
+          <button type="button" class="gt-close" id="gtVipClose" aria-label="关闭">✕</button>
+          <div class="gt-vip-layout">
+            <div class="gt-vip-left">
+              <h2 class="gt-vip-title">开通终身会员</h2>
+              <p class="gt-vip-desc">打赏一次，终身免费！</p>
+              <p class="gt-vip-desc">全站 6 大板块资源，无限扫码下载！</p>
+              <div class="gt-vip-tip-box">
+                <strong>微信扫码支付</strong>
+                <span>支付完成后点击下方「我已支付」，输入 32 位微信支付订单号即可秒开会员。</span>
+              </div>
+              <button type="button" class="gt-btn-success" id="gtPaidBtn">我已支付</button>
+            </div>
+            <div class="gt-vip-right">
+              <img id="gtVipQrImg" src="${VIP_QR_URL}" alt="微信收款码" class="gt-vip-qr" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 32 位微信支付订单号验证弹窗 -->
+      <div class="gt-overlay gt-auth-hidden" id="gtOrderOverlay" role="dialog" aria-modal="true" aria-label="订单号验证">
+        <div class="gt-dialog gt-center-dialog" id="gtOrderDialog">
+          <h2 class="gt-dialog-title">输入微信支付订单号</h2>
+          <p class="gt-dialog-sub">微信 → 我 → 服务 → 钱包 → 账单 → 复制 32 位交易单号</p>
+          <input type="text" id="gtOrderNumber" maxlength="32" inputmode="numeric" class="gt-order-input" placeholder="请输入 32 位订单号" />
+          <div class="gt-order-dots" id="gtOrderDots"></div>
+          <p class="gt-order-len" id="gtOrderLen">0 / 32</p>
+          <div class="gt-row-actions">
+            <button type="button" class="gt-btn-muted" id="gtCancelOrderBtn">返回</button>
+            <button type="button" class="gt-btn-success" id="gtSubmitOrderBtn" disabled>验证并开通</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 全局 Toast 容器 -->
+      <div class="gt-toast-container" id="gtToastContainer" aria-live="polite"></div>
+    `;
+    document.body.appendChild(host);
+  }
+
+  // ===== Toast =====
   window.showToast = function showToast(msg, type = 'info') {
-    const container = document.getElementById('gtToastContainer');
+    let container = document.getElementById('gtToastContainer');
+    if (!container) {
+      injectStyles();
+      injectModals();
+      container = document.getElementById('gtToastContainer');
+    }
     if (!container) return;
-    const icons = {
-      success: '✓',
-      error: '✕',
-      warning: '!',
-      info: 'i',
-    };
+    const icons = { success: '✓', error: '✕', warning: '!', info: 'i' };
     const toast = document.createElement('div');
     toast.className = `gt-toast gt-toast-${type}`;
     toast.innerHTML = `<span class="gt-toast-icon">${icons[type] || 'i'}</span><span class="gt-toast-msg">${escapeHtml(msg)}</span>`;
@@ -92,7 +804,36 @@
     setTimeout(() => el.classList.remove('gt-shake'), 480);
   }
 
-  // ===== 密码强度提示 =====
+  function hideEl(el) {
+    if (!el) return;
+    el.classList.add('gt-auth-hidden');
+    el.classList.add('hidden');
+  }
+
+  function showEl(el) {
+    if (!el) return;
+    el.classList.remove('gt-auth-hidden');
+    el.classList.remove('hidden');
+  }
+
+  function openOverlay(id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    showEl(el);
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeOverlay(id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    hideEl(el);
+    const anyGtOpen = document.querySelector('.gt-overlay:not(.gt-auth-hidden):not(.hidden)');
+    const anyModalOpen = document.querySelector('.modal-backdrop:not(.hidden)');
+    if (!anyGtOpen && !anyModalOpen) {
+      document.body.style.overflow = '';
+    }
+  }
+
   function bindPasswordStrength(inputId, wrapId, indicatorId) {
     const input = document.getElementById(inputId);
     const wrap = document.getElementById(wrapId);
@@ -101,10 +842,10 @@
     input.addEventListener('input', () => {
       const val = input.value;
       if (!val) {
-        wrap.classList.add('hidden');
+        hideEl(wrap);
         return;
       }
-      wrap.classList.remove('hidden');
+      showEl(wrap);
       let score = 0;
       if (val.length >= 6) score++;
       if (val.length >= 10) score++;
@@ -124,37 +865,19 @@
     });
   }
 
-  // ===== 弹窗开关辅助 =====
-  function openOverlay(id) {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.classList.remove('hidden');
-    document.body.style.overflow = 'hidden';
-  }
-
-  function closeOverlay(id) {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.classList.add('hidden');
-    const anyOpen = document.querySelector('.modal-backdrop:not(.hidden), .gt-overlay:not(.hidden)');
-    if (!anyOpen) {
-      document.body.style.overflow = '';
-    }
-  }
-
-  // ===== 登录 / 注册弹窗 =====
+  // ===== 弹窗控制 =====
   function switchToLogin() {
     document.getElementById('gtTabLogin')?.classList.add('active');
     document.getElementById('gtTabRegister')?.classList.remove('active');
-    document.getElementById('gtLoginForm')?.classList.remove('hidden');
-    document.getElementById('gtRegisterForm')?.classList.add('hidden');
+    showEl(document.getElementById('gtLoginForm'));
+    hideEl(document.getElementById('gtRegisterForm'));
   }
 
   function switchToRegister() {
     document.getElementById('gtTabRegister')?.classList.add('active');
     document.getElementById('gtTabLogin')?.classList.remove('active');
-    document.getElementById('gtRegisterForm')?.classList.remove('hidden');
-    document.getElementById('gtLoginForm')?.classList.add('hidden');
+    showEl(document.getElementById('gtRegisterForm'));
+    hideEl(document.getElementById('gtLoginForm'));
   }
 
   function openAuthModal() {
@@ -170,10 +893,9 @@
     closeOverlay('gtAuthOverlay');
     document.getElementById('gtLoginForm')?.reset();
     document.getElementById('gtRegisterForm')?.reset();
-    document.getElementById('gtRegPwdStrength')?.classList.add('hidden');
+    hideEl(document.getElementById('gtRegPwdStrength'));
   }
 
-  // ===== 忘记密码弹窗 =====
   let forgotTargetEmail = '';
   let forgotResendTimer = null;
 
@@ -196,19 +918,16 @@
     btn.textContent = `${sec}s 后重发`;
     forgotResendTimer = setInterval(() => {
       sec--;
-      if (sec <= 0) {
-        clearForgotCooldown();
-      } else {
-        btn.textContent = `${sec}s 后重发`;
-      }
+      if (sec <= 0) clearForgotCooldown();
+      else btn.textContent = `${sec}s 后重发`;
     }, 1000);
   }
 
   function openForgotModal() {
     clearForgotCooldown();
     forgotTargetEmail = '';
-    document.getElementById('gtForgotStep1')?.classList.remove('hidden');
-    document.getElementById('gtForgotStep2')?.classList.add('hidden');
+    showEl(document.getElementById('gtForgotStep1'));
+    hideEl(document.getElementById('gtForgotStep2'));
     document.getElementById('gtForgotStep1')?.reset();
     document.getElementById('gtForgotStep2')?.reset();
     const saved = localStorage.getItem('gt_last_email');
@@ -251,10 +970,9 @@
     }
   }
 
-  // ===== 修改密码弹窗 =====
   function openChangePwdModal() {
     document.getElementById('gtChangePwdForm')?.reset();
-    document.getElementById('gtChangePwdStrength')?.classList.add('hidden');
+    hideEl(document.getElementById('gtChangePwdStrength'));
     openOverlay('gtChangePwdOverlay');
   }
 
@@ -262,8 +980,15 @@
     closeOverlay('gtChangePwdOverlay');
   }
 
-  // ===== 会员限制 / 充值 / 订单验证弹窗 =====
-  function openMemberLimitModal() {
+  function openMemberLimitModal(customDesc, customTitle) {
+    const titleEl = document.getElementById('gtMemberTitle');
+    const descEl = document.getElementById('gtMemberDesc');
+    if (titleEl) titleEl.textContent = customTitle || '今日免费次数已用完';
+    if (descEl) {
+      descEl.innerHTML = customDesc
+        ? escapeHtml(customDesc)
+        : '非会员每天可免费获取 1 款游戏资源<br />开通终身会员，全站 6 大板块资源无限畅享';
+    }
     openOverlay('gtMemberOverlay');
   }
 
@@ -304,15 +1029,23 @@
     closeOverlay('gtOrderOverlay');
   }
 
-  // ===== 顶部导航栏用户 UI =====
+  // ===== 导航栏统一用户胶囊（自动兼容 #auth-section 与 #authSection） =====
+  function getAuthContainer() {
+    return document.getElementById('auth-section') || document.getElementById('authSection');
+  }
+
   function updateAuthUI() {
-    const section = document.getElementById('authSection');
-    if (!section) return;
+    const section = getAuthContainer();
+    if (!section) {
+      notifyAuthChange();
+      return;
+    }
+    section.classList.add('gt-auth-root');
 
     if (!currentUser) {
       section.innerHTML = `
         <button type="button" class="gt-login-btn" id="gtLoginBtn">
-          <span class="gt-login-icon">👤</span>
+          <span>👤</span>
           <span>登录 / 会员</span>
         </button>
       `;
@@ -341,11 +1074,7 @@
               ${isMember ? '👑 终身会员 · 全站无限下载' : '免费账号 · 每日限领 1 款'}
             </div>
           </div>
-          ${
-            !isMember
-              ? '<button type="button" class="gt-dropdown-item gt-item-vip" id="gtMenuVipBtn">👑 开通终身会员</button>'
-              : ''
-          }
+          ${!isMember ? '<button type="button" class="gt-dropdown-item gt-item-vip" id="gtMenuVipBtn">👑 开通终身会员</button>' : ''}
           <button type="button" class="gt-dropdown-item" id="gtMenuChangePwdBtn">🔑 修改密码</button>
           <div class="gt-dropdown-divider"></div>
           <button type="button" class="gt-dropdown-item gt-item-danger" id="gtMenuLogoutBtn">🚪 退出登录</button>
@@ -374,6 +1103,7 @@
       if (supabaseClient) await supabaseClient.auth.signOut();
       currentUser = null;
       currentUserProfile = null;
+      isNonMemberDailyLimitReached = false;
       updateAuthUI();
       window.showToast('已退出登录', 'info');
     });
@@ -382,9 +1112,23 @@
   }
 
   // ===== Supabase 数据读取 =====
+  function syncDailyLimitFlag() {
+    if (!currentUser || !currentUserProfile || currentUserProfile.is_member === true) {
+      isNonMemberDailyLimitReached = false;
+      return;
+    }
+    const todayIso = getTodayDateStr();
+    const todayCompact = getTodayCompactDateStr();
+    const d = currentUserProfile.daily_download_date;
+    const gid = currentUserProfile.daily_download_game_id;
+    const cnt = currentUserProfile.daily_download_count || 0;
+    isNonMemberDailyLimitReached = Boolean((d === todayIso || d === todayCompact) && (cnt >= 1 || (gid !== null && gid !== '')));
+  }
+
   async function fetchUserProfile() {
     if (!currentUser || !supabaseClient) {
       currentUserProfile = null;
+      syncDailyLimitFlag();
       return;
     }
     try {
@@ -397,6 +1141,7 @@
     } catch {
       currentUserProfile = { is_member: false };
     }
+    syncDailyLimitFlag();
   }
 
   async function checkAuthStatus() {
@@ -412,6 +1157,7 @@
       if (error || !session) {
         currentUser = null;
         currentUserProfile = null;
+        isNonMemberDailyLimitReached = false;
         updateAuthUI();
         return;
       }
@@ -421,11 +1167,12 @@
     } catch {
       currentUser = null;
       currentUserProfile = null;
+      isNonMemberDailyLimitReached = false;
       updateAuthUI();
     }
   }
 
-  // ===== 下载 / 扫码权限校验（与全站共用每日额度） =====
+  // ===== 服务端安全 RPC：每日免费额度校验 =====
   function isGameUnlocked(gameId) {
     if (!currentUser || !currentUserProfile) return false;
     if (currentUserProfile.is_member === true) return true;
@@ -439,7 +1186,7 @@
 
   async function checkDownloadAccess(gameId) {
     if (!currentUser) {
-      window.showToast('请先登录后再获取夸克网盘资源', 'warning');
+      window.showToast('请先登录后再获取资源', 'warning');
       openAuthModal();
       return false;
     }
@@ -450,38 +1197,36 @@
     }
 
     const gameKey = String(gameId);
-
     try {
       const { data: rpcRes, error } = await withTimeout(
         supabaseClient.rpc('check_and_consume_download', { p_game_id: gameKey })
       );
-
       if (error || !rpcRes) {
         window.showToast('查询下载额度失败，请稍后重试', 'error');
         return false;
       }
-
       if (rpcRes.is_member === true) {
         currentUserProfile = { ...(currentUserProfile || {}), is_member: true };
+        isNonMemberDailyLimitReached = false;
         updateAuthUI();
         return true;
       }
-
       if (!rpcRes.allowed) {
         if (rpcRes.reason === 'limit_reached') {
+          isNonMemberDailyLimitReached = true;
           openMemberLimitModal();
         } else {
           window.showToast(rpcRes.message || '下载校验失败，请稍后重试', 'error');
         }
         return false;
       }
-
       currentUserProfile = {
         ...(currentUserProfile || {}),
         daily_download_count: 1,
         daily_download_date: rpcRes.daily_download_date || getTodayDateStr(),
         daily_download_game_id: rpcRes.daily_download_game_id || gameKey,
       };
+      isNonMemberDailyLimitReached = true;
       if (rpcRes.used_free_quota) {
         window.showToast('已使用今日免费名额（开通会员可享全站无限获取）', 'info');
       }
@@ -494,7 +1239,7 @@
     }
   }
 
-  // ===== 表单提交处理 =====
+  // ===== 表单处理 =====
   async function handleLoginSubmit(e) {
     e.preventDefault();
     if (!supabaseClient) {
@@ -536,21 +1281,9 @@
     const email = document.getElementById('gtRegEmail').value.trim().toLowerCase();
     const pwd = document.getElementById('gtRegPassword').value;
     const confirm = document.getElementById('gtRegConfirm').value;
-
-    if (!email) {
-      window.showToast('请输入邮箱地址', 'error');
-      return;
-    }
-    if (pwd.length < 6) {
-      window.showToast('密码至少需要 6 位', 'error');
-      shakeEl(document.getElementById('gtAuthDialog'));
-      return;
-    }
-    if (pwd !== confirm) {
-      window.showToast('两次输入的密码不一致', 'error');
-      shakeEl(document.getElementById('gtAuthDialog'));
-      return;
-    }
+    if (!email) { window.showToast('请输入邮箱地址', 'error'); return; }
+    if (pwd.length < 6) { window.showToast('密码至少需要 6 位', 'error'); shakeEl(document.getElementById('gtAuthDialog')); return; }
+    if (pwd !== confirm) { window.showToast('两次输入的密码不一致', 'error'); shakeEl(document.getElementById('gtAuthDialog')); return; }
 
     const btn = document.getElementById('gtRegSubmit');
     btn.disabled = true;
@@ -562,11 +1295,8 @@
         if (msg.includes('already registered')) {
           msg = '该邮箱已注册，请直接登录';
           switchToLogin();
-        } else if (msg.includes('rate limit')) {
-          msg = '操作过于频繁，请稍后再试';
-        } else if (msg.includes('Invalid email')) {
-          msg = '邮箱格式不正确';
-        }
+        } else if (msg.includes('rate limit')) msg = '操作过于频繁，请稍后再试';
+        else if (msg.includes('Invalid email')) msg = '邮箱格式不正确';
         window.showToast(msg, 'error');
         shakeEl(document.getElementById('gtAuthDialog'));
         return;
@@ -588,20 +1318,11 @@
 
   async function handleChangePwdSubmit(e) {
     e.preventDefault();
-    if (!supabaseClient) {
-      window.showToast('系统离线', 'error');
-      return;
-    }
+    if (!supabaseClient) { window.showToast('系统离线', 'error'); return; }
     const newPwd = document.getElementById('gtNewPassword').value;
     const confirmPwd = document.getElementById('gtConfirmNewPassword').value;
-    if (newPwd.length < 6) {
-      window.showToast('新密码至少需要 6 位', 'error');
-      return;
-    }
-    if (newPwd !== confirmPwd) {
-      window.showToast('两次输入的新密码不一致', 'error');
-      return;
-    }
+    if (newPwd.length < 6) { window.showToast('新密码至少需要 6 位', 'error'); return; }
+    if (newPwd !== confirmPwd) { window.showToast('两次输入的新密码不一致', 'error'); return; }
     const btn = document.getElementById('gtChangePwdSubmit');
     btn.disabled = true;
     btn.textContent = '提交中...';
@@ -655,6 +1376,7 @@
       }
 
       currentUserProfile = { ...(currentUserProfile || {}), is_member: true, order_id: orderNo };
+      isNonMemberDailyLimitReached = false;
       window.showToast('🎉 终身会员开通成功！全站资源已无限解锁', 'success');
       closeOrderModal();
       updateAuthUI();
@@ -665,24 +1387,111 @@
     }
   }
 
-  // ===== 暴露全局 API 供 app.js 调用 =====
+  // ===== 兼容全部 7 个站点的统一对外 API =====
   window.gtAuth = {
     getUser: () => currentUser,
     getProfile: () => currentUserProfile,
+    getSupabase: () => supabaseClient,
     isMember: () => currentUserProfile?.is_member === true,
     isGameUnlocked,
     checkDownloadAccess,
     openAuthModal,
     openVipModal,
+    openMemberLimitModal,
     onAuthChange: (cb) => {
       if (typeof cb === 'function') authListeners.add(cb);
       return () => authListeners.delete(cb);
     },
   };
 
+  // 兼容 mygame-static
+  window.AuthState = {
+    getUser: () => currentUser,
+    getProfile: () => currentUserProfile,
+    getSupabase: () => supabaseClient,
+    openAuthModal,
+    openLimitModal: () => openMemberLimitModal(),
+    openPaymentModal: openVipModal,
+  };
+
+  // 兼容 myacg / mymod
+  window.checkMemberAndAccess = function checkMemberAndAccess() {
+    if (!currentUser) {
+      window.showToast('请先登录', 'warning');
+      openAuthModal();
+      return false;
+    }
+    if (currentUserProfile?.is_member !== true) {
+      openMemberLimitModal('开通终身会员后，全站资源无限畅享与下载', '会员专属资源');
+      return false;
+    }
+    return true;
+  };
+
+  // 兼容 myemu
+  window.openAuthModal = openAuthModal;
+  window.openVIPModal = openVipModal;
+  window.openMemberRequiredModal = (msg) => openMemberLimitModal(msg, '会员专属特权');
+  window.canViewGameDetail = function canViewGameDetail() {
+    if (!currentUser) return { allowed: false, message: '请先登录', requireLogin: true };
+    if (currentUserProfile?.is_member === true) return { allowed: true, message: '' };
+    if (isNonMemberDailyLimitReached) {
+      return {
+        allowed: false,
+        message: '非会员每日只可使用一个游戏资源，开通会员全站资源终身畅享',
+        requireMember: true,
+      };
+    }
+    return { allowed: true, message: '' };
+  };
+  window.canLaunchGame = async function canLaunchGame(gameId) {
+    if (!currentUser) return { allowed: false, message: '请先登录', requireLogin: true };
+    if (currentUserProfile?.is_member === true) return { allowed: true, message: '' };
+    try {
+      const { data: rpcRes, error } = await withTimeout(
+        supabaseClient.rpc('check_and_consume_download', { p_game_id: `myemu:${gameId}` })
+      );
+      if (error || !rpcRes) return { allowed: false, message: '查询额度失败，请稍后重试', requireMember: false };
+      if (rpcRes.is_member) {
+        currentUserProfile = { ...(currentUserProfile || {}), is_member: true };
+        isNonMemberDailyLimitReached = false;
+        updateAuthUI();
+        return { allowed: true, message: '' };
+      }
+      if (rpcRes.allowed) {
+        isNonMemberDailyLimitReached = true;
+        return { allowed: true, message: '' };
+      }
+      if (rpcRes.reason === 'limit_reached') {
+        isNonMemberDailyLimitReached = true;
+        return {
+          allowed: false,
+          message: '非会员每日只可使用一个游戏资源，请开通会员，享受全站终身无限畅享',
+          requireMember: true,
+        };
+      }
+      return { allowed: false, message: rpcRes.message || '系统错误', requireMember: false };
+    } catch {
+      return { allowed: false, message: '系统错误', requireMember: false };
+    }
+  };
+  window.handleGameLaunch = async function handleGameLaunch(launchGameFn, game) {
+    const result = await window.canLaunchGame(game.id);
+    if (!result.allowed) {
+      if (result.requireLogin) openAuthModal();
+      else if (result.requireMember) window.openMemberRequiredModal(result.message);
+      else window.showToast(result.message, 'warning');
+      return false;
+    }
+    launchGameFn(game);
+    return true;
+  };
+
   // ===== 初始化绑定 =====
-  document.addEventListener('DOMContentLoaded', () => {
-    // 关闭下拉菜单
+  function init() {
+    injectStyles();
+    injectModals();
+
     document.addEventListener('click', (e) => {
       const menu = document.getElementById('gtUserMenu');
       if (menu && !menu.contains(e.target)) {
@@ -691,7 +1500,6 @@
       }
     });
 
-    // 登录 / 注册弹窗事件
     document.getElementById('gtAuthClose')?.addEventListener('click', closeAuthModal);
     document.getElementById('gtAuthOverlay')?.addEventListener('click', (e) => {
       if (e.target.id === 'gtAuthOverlay') closeAuthModal();
@@ -703,7 +1511,6 @@
     document.getElementById('gtLoginForm')?.addEventListener('submit', handleLoginSubmit);
     document.getElementById('gtRegisterForm')?.addEventListener('submit', handleRegisterSubmit);
 
-    // 密码可见性切换
     document.querySelectorAll('.gt-toggle-pwd').forEach((btn) => {
       btn.addEventListener('click', () => {
         const target = document.getElementById(btn.dataset.target);
@@ -717,7 +1524,6 @@
     bindPasswordStrength('gtRegPassword', 'gtRegPwdStrength', 'gtRegStrengthText');
     bindPasswordStrength('gtNewPassword', 'gtChangePwdStrength', 'gtChangeStrengthText');
 
-    // 忘记密码流程
     document.getElementById('gtForgotLink')?.addEventListener('click', (e) => {
       e.preventDefault();
       closeAuthModal();
@@ -740,16 +1546,13 @@
     document.getElementById('gtForgotStep1')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const email = document.getElementById('gtForgotEmail').value.trim().toLowerCase();
-      if (!email) {
-        window.showToast('请输入注册邮箱', 'error');
-        return;
-      }
+      if (!email) { window.showToast('请输入注册邮箱', 'error'); return; }
       const ok = await sendRecoveryCode(email, document.getElementById('gtForgotSendBtn'), '发送验证码');
       if (ok) {
         forgotTargetEmail = email;
         document.getElementById('gtForgotEmailDisplay').textContent = email;
-        document.getElementById('gtForgotStep1').classList.add('hidden');
-        document.getElementById('gtForgotStep2').classList.remove('hidden');
+        hideEl(document.getElementById('gtForgotStep1'));
+        showEl(document.getElementById('gtForgotStep2'));
         startForgotCooldown();
         document.getElementById('gtForgotCode')?.focus();
       }
@@ -762,30 +1565,18 @@
     });
     document.getElementById('gtForgotBackBtn')?.addEventListener('click', () => {
       clearForgotCooldown();
-      document.getElementById('gtForgotStep2').classList.add('hidden');
-      document.getElementById('gtForgotStep1').classList.remove('hidden');
+      hideEl(document.getElementById('gtForgotStep2'));
+      showEl(document.getElementById('gtForgotStep1'));
     });
     document.getElementById('gtForgotStep2')?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (!supabaseClient) {
-        window.showToast('系统离线，请稍后重试', 'error');
-        return;
-      }
+      if (!supabaseClient) { window.showToast('系统离线，请稍后重试', 'error'); return; }
       const token = document.getElementById('gtForgotCode').value.trim();
       const newPwd = document.getElementById('gtForgotNewPwd').value;
       const confirmPwd = document.getElementById('gtForgotConfirmPwd').value;
-      if (!token) {
-        window.showToast('请输入邮件中的验证码', 'error');
-        return;
-      }
-      if (newPwd.length < 6) {
-        window.showToast('新密码至少需要 6 位', 'error');
-        return;
-      }
-      if (newPwd !== confirmPwd) {
-        window.showToast('两次输入的密码不一致', 'error');
-        return;
-      }
+      if (!token) { window.showToast('请输入邮件中的验证码', 'error'); return; }
+      if (newPwd.length < 6) { window.showToast('新密码至少需要 6 位', 'error'); return; }
+      if (newPwd !== confirmPwd) { window.showToast('两次输入的密码不一致', 'error'); return; }
       const btn = document.getElementById('gtForgotVerifyBtn');
       btn.disabled = true;
       btn.textContent = '验证中...';
@@ -825,14 +1616,12 @@
       }
     });
 
-    // 修改密码弹窗
     document.getElementById('gtChangePwdClose')?.addEventListener('click', closeChangePwdModal);
     document.getElementById('gtChangePwdOverlay')?.addEventListener('click', (e) => {
       if (e.target.id === 'gtChangePwdOverlay') closeChangePwdModal();
     });
     document.getElementById('gtChangePwdForm')?.addEventListener('submit', handleChangePwdSubmit);
 
-    // 会员额度限制弹窗
     document.getElementById('gtMemberClose')?.addEventListener('click', closeMemberLimitModal);
     document.getElementById('gtCancelMemberBtn')?.addEventListener('click', closeMemberLimitModal);
     document.getElementById('gtMemberOverlay')?.addEventListener('click', (e) => {
@@ -843,7 +1632,6 @@
       openVipModal();
     });
 
-    // 开通会员 / 充值弹窗
     document.getElementById('gtVipClose')?.addEventListener('click', closeVipModal);
     document.getElementById('gtVipOverlay')?.addEventListener('click', (e) => {
       if (e.target.id === 'gtVipOverlay') closeVipModal();
@@ -853,7 +1641,6 @@
       openOrderModal();
     });
 
-    // 订单号验证弹窗
     const orderInput = document.getElementById('gtOrderNumber');
     orderInput?.addEventListener('input', (e) => {
       const val = e.target.value.replace(/\D/g, '').slice(0, 32);
@@ -872,7 +1659,6 @@
     });
     document.getElementById('gtSubmitOrderBtn')?.addEventListener('click', handleOrderSubmit);
 
-    // ESC 键关闭当前打开的会员相关弹窗
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       const overlays = [
@@ -885,7 +1671,7 @@
       ];
       for (const id of overlays) {
         const el = document.getElementById(id);
-        if (el && !el.classList.contains('hidden')) {
+        if (el && !el.classList.contains('gt-auth-hidden') && !el.classList.contains('hidden')) {
           closeOverlay(id);
           e.stopPropagation();
           return;
@@ -893,7 +1679,6 @@
       }
     });
 
-    // 监听 Supabase 密码找回回调
     if (supabaseClient) {
       supabaseClient.auth.onAuthStateChange((event, session) => {
         if (event === 'PASSWORD_RECOVERY') {
@@ -911,5 +1696,11 @@
     }
 
     checkAuthStatus();
-  });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
 })();
